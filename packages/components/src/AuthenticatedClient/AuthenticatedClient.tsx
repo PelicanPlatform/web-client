@@ -56,16 +56,6 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
   const [showCollections, setShowCollections] = useState<boolean>(false);
   const [highlightCollections, setHighlightCollections] = useState<boolean>(false);
 
-  // If there is just one collection found lets auto-navigate into it
-  useEffect(() => {
-    if(!namespace || !federation) return;
-    if (collections.length > 0) {
-      setHighlightCollections(true);
-      setShowCollections(true);
-      setMuteError(true);
-    }
-  }, [collections]);
-
   // Single source of truth: refetch the listing whenever the active objectUrl changes — whether
   // from the namespace selector, a deep link, exploring into a folder, or any consumer calling
   // setObjectUrl. Navigation handlers below only need to setObjectUrl; this effect does the fetch
@@ -138,6 +128,24 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
       return true;
     }
   }, [namespace, enableAuth, collections, objectUrl]);
+
+  // When the token grants collections, flag them on the collections toggle. Open the collections
+  // list only when the current location is outside every collection the token can read (e.g. the
+  // namespace root right after login): a host page that opens the client inside a collection
+  // should land in that collection rather than behind the list. Runs when the granted
+  // collections change, not on every navigation, so it never reopens the list over a collection
+  // the user has since moved into.
+  useEffect(() => {
+    if (!namespace || !federation) return;
+    if (collections.length > 0) {
+      setHighlightCollections(true);
+      if (!pathWithinReadableCollection) {
+        setShowCollections(true);
+        setMuteError(true);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collections]);
 
   return (
     <Box {...(uploadRef.current?.dragHandlers ?? {})}>
