@@ -22,6 +22,12 @@ export interface OriginClientProps {
   namespaces: OriginNamespaceConfig[];
   /** Namespace prefix to open initially. Defaults to the first supplied namespace. */
   initialPrefix?: string;
+  /**
+   * A path inside one of the namespaces to open initially, such as a collection's directory.
+   * Takes precedence over `initialPrefix`. The client starts there, so a login it starts on the
+   * way carries this location through the issuer and returns to it.
+   */
+  initialPath?: string;
   /** Whether to enable authentication features. Defaults to true. */
   enableAuth?: boolean;
   /** OAuth client id used for every issuer (a public, PKCE-only client). */
@@ -227,6 +233,7 @@ export function OriginClient({
   originHost,
   namespaces,
   initialPrefix,
+  initialPath,
   enableAuth = true,
   publicClientId,
   autoLogin = true,
@@ -234,8 +241,8 @@ export function OriginClient({
   // Stable internal key for object URLs / SW token routing. Defaults to the data endpoint's host;
   // callers only pass `originHost` when `originBaseUrl` is relative or they want a custom key.
   const host = originHost ?? new URL(originBaseUrl).host;
-  const startPrefix = initialPrefix ?? namespaces[0]?.prefix;
-  const initialObjectUrl = startPrefix ? `pelican://${host}${startPrefix}` : "";
+  const startPath = initialPath ?? initialPrefix ?? namespaces[0]?.prefix;
+  const initialObjectUrl = startPath ? `pelican://${host}${startPath}` : "";
 
   return (
     <PelicanClientProvider
@@ -248,9 +255,12 @@ export function OriginClient({
       initialObjectUrl={initialObjectUrl}
     >
       <OriginAutoLoginGate enabled={autoLogin} namespaces={namespaces}>
-        <Box mb={2}>
-          <OriginNamespaceSelector originHost={host} namespaces={namespaces} />
-        </Box>
+        {/* With a single namespace there is nothing to choose between. */}
+        {namespaces.length > 1 && (
+          <Box mb={2}>
+            <OriginNamespaceSelector originHost={host} namespaces={namespaces} />
+          </Box>
+        )}
         {/* The host page owns sign-in: an Origin's web UI logs the user in itself, and that
             login is what authorizes this client (silently, via autoLogin). A Login button here
             would start a second, separate login, so it is never offered. */}
