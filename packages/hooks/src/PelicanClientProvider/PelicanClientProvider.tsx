@@ -13,6 +13,7 @@ import {
   download,
   cancelDownload as swCancelDownload,
   list,
+  namespaceForPath,
   parseObjectUrl,
   parseOauthState,
   put,
@@ -232,10 +233,15 @@ function PelicanClientProvider({
   const [activeNamespace, setActiveNamespace] = useState<Namespace | null>(null);
   const derivedNamespace = useMemo(() => {
     if (!collectionPath || !federation) return null;
-    const namespaceKey = prefixToNamespace?.[collectionPath]?.namespace;
+    // On an Origin the namespace follows from the path alone, so work it out rather than look up
+    // the paths browsed so far: a path not seen before would otherwise fall back to the last
+    // active namespace, which after a namespace switch can be the previous one.
+    const namespaceKey = localOnly
+      ? namespaceForPath(collectionPath, originConfigByPrefix.keys())
+      : prefixToNamespace?.[collectionPath]?.namespace;
     if (!namespaceKey) return null;
     return federation.namespaces?.[namespaceKey] || null;
-  }, [prefixToNamespace, collectionPath, federation]);
+  }, [localOnly, originConfigByPrefix, prefixToNamespace, collectionPath, federation]);
 
   // On mount, attempt to set activeNamespace from stored federations if possible
   useEffect(() => {
@@ -245,7 +251,9 @@ function PelicanClientProvider({
   }, [])
 
 
-  const namespace = derivedNamespace || activeNamespace;
+  // On an Origin the derived namespace is the answer: falling back to the last active one would
+  // only ever report a namespace the current path is not in.
+  const namespace = localOnly ? derivedNamespace : derivedNamespace || activeNamespace;
 
   const prevCollectionsRef = useRef<Collection[]>([]);
   const collections = useMemo<Collection[]>(() => {

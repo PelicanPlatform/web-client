@@ -10,5 +10,7 @@ export { default as parseWebDavXmlToJson } from "./parseWebDavXmlToJson";
 
 export { default as parseOauthState } from "./parseOauthState";
 
+export { default as namespaceForPath } from "./namespaceForPath";
+
 export { default as sessionObject } from "./sessionObject";
 export * from "./sessionObject";
