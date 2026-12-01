@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Box, FormControl, InputLabel, MenuItem, Select, SelectChangeEvent, Skeleton } from "@mui/material";
 import {
   OriginNamespaceConfig,
@@ -9,7 +9,7 @@ import {
 } from "@pelicanplatform/hooks";
 import AuthenticatedClient from "../AuthenticatedClient";
 
-export interface OriginClientProps {
+export interface OriginClientProviderProps {
   /** Base URL of the Origin's data (XRootD) endpoint, e.g. `https://origin.example.org:8443`. */
   originBaseUrl: string;
   /**
@@ -33,12 +33,25 @@ export interface OriginClientProps {
   /** OAuth client id used for every issuer (a public, PKCE-only client). */
   publicClientId?: string;
   /**
+   * The page laid out inside the client's context: OriginClientBody wherever the browser goes,
+   * and anything else that reads or moves the browser with usePelicanClient.
+   */
+  children: ReactNode;
+}
+
+export interface OriginClientBodyProps {
+  /**
    * Redirect to the issuer to log in automatically as soon as the active namespace is ready
    * and the user isn't already authorized. Defaults to true. Fires at most once per namespace
    * per tab session, so a failed/declined login won't loop.
    */
   autoLogin?: boolean;
 }
+
+export type OriginClientProps = Omit<OriginClientProviderProps, "children"> & OriginClientBodyProps;
+
+/** What OriginClientBody needs from its OriginClientProvider. */
+const OriginClientConfigContext = createContext<{ host: string; namespaces: OriginNamespaceConfig[] } | null>(null);
 
 /**
  * Auto-login gate.
@@ -220,15 +233,12 @@ function OriginNamespaceSelector({ originHost, namespaces }: { originHost: strin
 }
 
 /**
- * Drop-in client for a UI hosted on (or alongside) a single Pelican Origin. Keeps every
- * call local to the Origin — no federation/director discovery — by supplying namespaces and
- * their issuers directly. Reuses the same data, auth, and service-worker layer as the
- * federation client.
- *
- * It never shows a Login button: signing in is left to the host page (see the note where
- * AuthenticatedClient is rendered below).
+ * The context an Origin-local client runs in. Holds the client's state, so anything rendered
+ * inside it can follow and move the browser with usePelicanClient (`objectPath`,
+ * `setObjectUrl`), such as a list of collections beside it. Render OriginClientBody inside it
+ * where the browser should go; OriginClient is the two together.
  */
-export function OriginClient({
+export function OriginClientProvider({
   originBaseUrl,
   originHost,
   namespaces,
@@ -236,8 +246,8 @@ export function OriginClient({
   initialPath,
   enableAuth = true,
   publicClientId,
-  autoLogin = true,
-}: OriginClientProps) {
+  children,
+}: OriginClientProviderProps) {
   // Stable internal key for object URLs / SW token routing. Defaults to the data endpoint's host;
   // callers only pass `originHost` when `originBaseUrl` is relative or they want a custom key.
   const host = originHost ?? new URL(originBaseUrl).host;
@@ -254,19 +264,55 @@ export function OriginClient({
       publicClientId={publicClientId}
       initialObjectUrl={initialObjectUrl}
     >
-      <OriginAutoLoginGate enabled={autoLogin} namespaces={namespaces}>
-        {/* With a single namespace there is nothing to choose between. */}
-        {namespaces.length > 1 && (
-          <Box mb={2}>
-            <OriginNamespaceSelector originHost={host} namespaces={namespaces} />
-          </Box>
-        )}
-        {/* The host page owns sign-in: an Origin's web UI logs the user in itself, and that
-            login is what authorizes this client (silently, via autoLogin). A Login button here
-            would start a second, separate login, so it is never offered. */}
-        <AuthenticatedClient showLogin={false} />
-      </OriginAutoLoginGate>
+      <OriginClientConfigContext.Provider value={{ host, namespaces }}>{children}</OriginClientConfigContext.Provider>
     </PelicanClientProvider>
+  );
+}
+
+/**
+ * The browser itself: the sign-in gate, the namespace selector and the file browser. Must be
+ * rendered inside an OriginClientProvider.
+ *
+ * It never shows a Login button: signing in is left to the host page (see the note where
+ * AuthenticatedClient is rendered below).
+ */
+export function OriginClientBody({ autoLogin = true }: OriginClientBodyProps) {
+  const config = useContext(OriginClientConfigContext);
+  if (!config) {
+    throw new Error("OriginClientBody must be rendered inside an OriginClientProvider");
+  }
+  const { host, namespaces } = config;
+
+  return (
+    <OriginAutoLoginGate enabled={autoLogin} namespaces={namespaces}>
+      {/* With a single namespace there is nothing to choose between. */}
+      {namespaces.length > 1 && (
+        <Box mb={2}>
+          <OriginNamespaceSelector originHost={host} namespaces={namespaces} />
+        </Box>
+      )}
+      {/* The host page owns sign-in: an Origin's web UI logs the user in itself, and that
+          login is what authorizes this client (silently, via autoLogin). A Login button here
+          would start a second, separate login, so it is never offered. */}
+      <AuthenticatedClient showLogin={false} />
+    </OriginAutoLoginGate>
+  );
+}
+
+/**
+ * Drop-in client for a UI hosted on (or alongside) a single Pelican Origin. Keeps every
+ * call local to the Origin — no federation/director discovery — by supplying namespaces and
+ * their issuers directly. Reuses the same data, auth, and service-worker layer as the
+ * federation client.
+ *
+ * It is OriginClientProvider with OriginClientBody inside; use those directly to put other
+ * components in the client's context.
+ */
+export function OriginClient({ autoLogin = true, ...providerProps }: OriginClientProps) {
+  return (
+    <OriginClientProvider {...providerProps}>
+      <OriginClientBody autoLogin={autoLogin} />
+    </OriginClientProvider>
   );
 }
 

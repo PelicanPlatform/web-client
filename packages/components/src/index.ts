@@ -2,6 +2,6 @@
 export * from "@pelicanplatform/hooks";
 
 export { default as AuthenticatedClient } from "./AuthenticatedClient";
-export { default as OriginClient } from "./OriginClient";
-export type { OriginClientProps } from "./OriginClient";
+export { default as OriginClient, OriginClientProvider, OriginClientBody } from "./OriginClient";
+export type { OriginClientProps, OriginClientProviderProps, OriginClientBodyProps } from "./OriginClient";
 export { DownloadManager } from "./DownloadManager";
