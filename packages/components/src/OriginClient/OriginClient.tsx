@@ -33,6 +33,13 @@ export interface OriginClientProviderProps {
   /** OAuth client id used for every issuer (a public, PKCE-only client). */
   publicClientId?: string;
   /**
+   * Renew a token held from before this mount before the browser uses it, so access granted
+   * since (being added to a collection, say) shows up, and a token whose session has ended is
+   * dropped. To pick up a sign-in or sign-out on the host page, remount the provider (give it a
+   * `key` that follows the signed-in user). Defaults to true.
+   */
+  refreshOnMount?: boolean;
+  /**
    * The page laid out inside the client's context: OriginClientBody wherever the browser goes,
    * and anything else that reads or moves the browser with usePelicanClient.
    */
@@ -185,17 +192,23 @@ function OriginAutoLoginGate({
   const isSettled = forceReveal || (prefix ? settled.has(prefix) : false);
   const showLoader = active && !isSettled && !(authReconciled && hasToken);
   if (showLoader) {
-    // Minimal skeleton standing in for the namespace selector + viewer. Sign-in is usually fast,
-    // so this just avoids a layout pop rather than announcing "Signing in…".
-    return (
-      <Box>
-        <Skeleton variant="rounded" height={56} sx={{ mb: 2 }} />
-        <Skeleton variant="rounded" height={350} />
-      </Box>
-    );
+    return <OriginClientSkeleton />;
   }
 
   return <>{children}</>;
+}
+
+/**
+ * Minimal skeleton standing in for the namespace selector + viewer while sign-in settles. Sign-in
+ * is usually fast, so this just avoids a layout pop rather than announcing "Signing in…".
+ */
+function OriginClientSkeleton() {
+  return (
+    <Box>
+      <Skeleton variant="rounded" height={56} sx={{ mb: 2 }} />
+      <Skeleton variant="rounded" height={350} />
+    </Box>
+  );
 }
 
 /**
@@ -246,6 +259,7 @@ export function OriginClientProvider({
   initialPath,
   enableAuth = true,
   publicClientId,
+  refreshOnMount = true,
   children,
 }: OriginClientProviderProps) {
   // Stable internal key for object URLs / SW token routing. Defaults to the data endpoint's host;
@@ -263,6 +277,7 @@ export function OriginClientProvider({
       namespaces={namespaces}
       publicClientId={publicClientId}
       initialObjectUrl={initialObjectUrl}
+      refreshOnMount={refreshOnMount}
     >
       <OriginClientConfigContext.Provider value={{ host, namespaces }}>{children}</OriginClientConfigContext.Provider>
     </PelicanClientProvider>
@@ -282,6 +297,13 @@ export function OriginClientBody({ autoLogin = true }: OriginClientBodyProps) {
     throw new Error("OriginClientBody must be rendered inside an OriginClientProvider");
   }
   const { host, namespaces } = config;
+  const { authRefreshed } = usePelicanClient();
+
+  // Hold everything until a token from before this mount has been renewed or dropped, so the
+  // browser never lists with one that is out of date.
+  if (!authRefreshed) {
+    return <OriginClientSkeleton />;
+  }
 
   return (
     <OriginAutoLoginGate enabled={autoLogin} namespaces={namespaces}>

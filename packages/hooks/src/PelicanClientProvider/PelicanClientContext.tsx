@@ -54,6 +54,13 @@ export interface PelicanClientContextValue {
   /** Attempt a non-interactive login (no redirect). Resolves true on success, false when it
    *  can't be attempted; rejects when interaction is required (caller falls back to handleLogin). */
   handleSilentLogin: () => Promise<boolean>;
+  /** Swap the current namespace's token for a fresh one with a silent login, or drop it if
+   *  that fails. Resolves true when a fresh token was stored. Use it after a change that
+   *  grants new access, such as being added to a collection. */
+  refreshAuthorization: () => Promise<boolean>;
+  /** False while refreshOnMount is renewing a token held from before this mount; consumers
+   *  should not show or use the current namespace's access until it is true. */
+  authRefreshed: boolean;
 
   // URL management
   setObjectUrl: Dispatch<SetStateAction<string>>;

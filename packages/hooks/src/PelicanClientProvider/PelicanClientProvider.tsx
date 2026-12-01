@@ -21,6 +21,7 @@ import {
   silentLogin,
   SilentLoginError,
   exchangeCodeForToken,
+  logoutNamespace,
   namespaceKey,
   parseNamespaceKey,
   queryAuthStatus,
@@ -69,6 +70,15 @@ export interface PelicanClientProviderProps {
   namespaces?: OriginNamespaceConfig[];
   /** OAuth client id to use for every issuer (a public, PKCE-only client). */
   publicClientId?: string;
+  /**
+   * Replace a token held from before this mount with a fresh one before relying on it. A token
+   * outlives the provider (in the service worker, or in sessionStorage), so without this a
+   * remount reuses it: access granted since it was issued does not appear, and a token from a
+   * session that has since ended keeps working. With it, the first time each namespace is
+   * opened its token is renewed with a silent login, or dropped if that fails; `authRefreshed`
+   * is false until then. Defaults to false.
+   */
+  refreshOnMount?: boolean;
   /** Child components that will have access to the context */
   children: React.ReactNode;
 }
@@ -85,6 +95,7 @@ function PelicanClientProvider({
                                         originHost,
                                         namespaces: originNamespaces,
                                         publicClientId = "pelican-public-client",
+                                        refreshOnMount = false,
                                         children
                                       }: PelicanClientProviderProps) {
 
@@ -1008,6 +1019,78 @@ function PelicanClientProvider({
     return true;
   }, [enableAuth, objectUrl, ensureCodeVerifier]);
 
+  /**
+   * Drop the token held for a namespace: from the service worker (which reports the drop back,
+   * clearing the page's copy too), from the page's state, and from the listing cache, whose
+   * entries were fetched with it.
+   */
+  const dropNamespaceToken = useCallback((host: string, prefix: string) => {
+    if (usesServiceWorkerAuth()) {
+      logoutNamespace(namespaceKey(host, prefix));
+    }
+    setFederations((prev) => {
+      const ns = prev[host]?.namespaces?.[prefix];
+      if (!ns?.token) return prev;
+      const { token, ...rest } = ns;
+      return { ...prev, [host]: { ...prev[host], namespaces: { ...prev[host].namespaces, [prefix]: rest } } };
+    });
+    setActiveNamespace((p) => {
+      if (!p || p.prefix !== prefix || !p.token) return p;
+      const { token, ...rest } = p;
+      return rest;
+    });
+    objectListCache.current.clear();
+  }, []);
+
+  /**
+   * Swap the current namespace's token for a fresh one, so access granted since it was issued
+   * (being added to a collection, say) takes effect. Uses a silent login, which needs a live
+   * session with the issuer; if that fails the old token is dropped rather than kept, since a
+   * session that has ended should take its token with it. Resolves true when a fresh token was
+   * stored, false when there was nothing to renew with (no namespace or OIDC config yet) or it
+   * was dropped.
+   */
+  const refreshAuthorization = useCallback(async (): Promise<boolean> => {
+    if (!enableAuth) return false;
+    const { federation, namespace } = await ensureMetadataRef.current(objectUrl, "collection");
+    if (!federation || !namespace) return false;
+    try {
+      const renewed = await handleSilentLogin();
+      // Listings cached under the old token may no longer match what the new one can read.
+      if (renewed) objectListCache.current.clear();
+      return renewed;
+    } catch {
+      dropNamespaceToken(federation.hostname, namespace.prefix);
+      return false;
+    }
+  }, [enableAuth, objectUrl, handleSilentLogin, dropNamespaceToken]);
+
+  // refreshOnMount: renew each namespace's token the first time it is opened in this mount.
+  // Waits for the service-worker reconcile and any login return to settle, so it renews the
+  // token that will actually be used. A namespace with no token is left to the login flow.
+  const refreshStarted = useRef<Set<string>>(new Set());
+  const [refreshedPrefixes, setRefreshedPrefixes] = useState<Set<string>>(new Set());
+  const markRefreshed = useCallback((prefix: string) => {
+    setRefreshedPrefixes((prev) => (prev.has(prefix) ? prev : new Set(prev).add(prefix)));
+  }, []);
+  const currentPrefix = namespace?.prefix;
+  const holdsToken = !!namespace?.token;
+  useEffect(() => {
+    if (!refreshOnMount || !enableAuth || !currentPrefix || !authReconciled || authLoading) return;
+    if (refreshStarted.current.has(currentPrefix)) return;
+    refreshStarted.current.add(currentPrefix);
+    if (!holdsToken) {
+      markRefreshed(currentPrefix);
+      return;
+    }
+    refreshAuthorization().finally(() => markRefreshed(currentPrefix));
+  }, [refreshOnMount, enableAuth, currentPrefix, holdsToken, authReconciled, authLoading, refreshAuthorization, markRefreshed]);
+
+  // Nothing to wait for unless the current namespace holds a token that has not been renewed.
+  const authRefreshed =
+    !refreshOnMount || !enableAuth || !currentPrefix || refreshedPrefixes.has(currentPrefix) ||
+    (!holdsToken && authReconciled);
+
   // Memoized so provider re-renders that change nothing consumers read don't cascade a new
   // context identity through every usePelicanClient consumer. (Progress updates still
   // re-render consumers — downloadsInProgress is part of the value — but they're throttled.)
@@ -1035,6 +1118,8 @@ function PelicanClientProvider({
     handleUpload,
     handleLogin,
     handleSilentLogin,
+    authRefreshed,
+    refreshAuthorization,
     setObjectUrl,
     downloadsInProgress
   }), [
@@ -1062,6 +1147,8 @@ function PelicanClientProvider({
     handleUpload,
     handleLogin,
     handleSilentLogin,
+    authRefreshed,
+    refreshAuthorization,
     setObjectUrl,
     downloadsInProgress
   ]);
