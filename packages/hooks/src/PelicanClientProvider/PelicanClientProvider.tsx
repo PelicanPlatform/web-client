@@ -88,12 +88,15 @@ function PelicanClientProvider({
                                         children
                                       }: PelicanClientProviderProps) {
 
-  // On an OAuth return the redirect_uri carries no query, so the URL the user was on travels in
-  // the OIDC state. Resolve it here, before any child effect runs: children's effects run before
-  // ours, and AuthenticatedClient would otherwise mirror initialObjectUrl into ?url= first.
+  // Where to start: on an OAuth return, the URL the user was on, which travels in the OIDC state
+  // because the redirect_uri carries no query; otherwise a ?url= deep link; otherwise
+  // initialObjectUrl. Resolve it here, before any child effect runs: children's effects run
+  // before ours, and AuthenticatedClient mirrors the current URL into ?url= on mount, which would
+  // overwrite a deep link with initialObjectUrl before anything read it.
   const [objectUrl, setObjectUrl] = useState<string>(() => {
     if (typeof window === "undefined") return initialObjectUrl;
-    return parseOauthState(new URL(window.location.href)).objectUrl || initialObjectUrl;
+    const address = new URL(window.location.href);
+    return parseOauthState(address).objectUrl || address.searchParams.get("url") || initialObjectUrl;
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
