@@ -13,7 +13,7 @@ import {
 } from "@mui/material";
 import type {Collection} from "@pelicanplatform/web-client";
 
-interface CollectionViewProps {
+export interface CollectionViewProps {
   /** List of collections to display */
   collections: Collection[];
   /** Callback when a collection is clicked */
