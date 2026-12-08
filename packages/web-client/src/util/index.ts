@@ -12,5 +12,7 @@ export { default as parseOauthState } from "./parseOauthState";
 
 export { default as namespaceForPath } from "./namespaceForPath";
 
+export { normalizePath, isWithin, parentOf } from "./objectPath";
+
 export { default as sessionObject } from "./sessionObject";
 export * from "./sessionObject";

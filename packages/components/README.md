@@ -18,9 +18,12 @@ The package's public surface is intentionally small:
 | --- | --- | --- |
 | `AuthenticatedClient` | component | A complete, self-contained file browser: object list, breadcrumbs, upload, collection navigation, login, error toasts, and an embedded `DownloadManager`. Takes no props — it reads everything from the Pelican client context. |
 | `DownloadManager` | component | A floating, minimizable panel showing active and interrupted downloads with progress, ETA, cancel, and "resume all". Already embedded inside `AuthenticatedClient`; render it yourself only when building a custom UI. Takes no props. |
+| `ObjectPicker` | component | Lets the user choose objects from a namespace and hands back their paths. Needs no provider: every listing comes from a `listObjects` function you supply. See [Picking objects](#picking-objects-with-objectpicker). |
+| `ObjectView` | component | The sortable, virtualized object table used by `AuthenticatedClient`. With `onSelect` it selects objects instead of downloading them. |
+| `CollectionView` | component | The table of collections a token grants, with their permissions. |
 | _everything from `@pelicanplatform/hooks`_ | — | Re-exported for convenience, most importantly `PelicanClientProvider` and `usePelicanClient`. |
 
-Because both components consume React context, **they must be rendered inside a `PelicanClientProvider`.**
+Because `AuthenticatedClient` and `DownloadManager` consume React context, **they must be rendered inside a `PelicanClientProvider`.** `ObjectPicker`, `ObjectView` and `CollectionView` take everything as props.
 
 ## Quick start
 
@@ -93,6 +96,47 @@ Downloads stream through a service worker so large files don't have to be buffer
 The service worker is a crucial part of the security infrastructure and therefore is not optional. It holds the access
 and refresh token in memory inaccessible to the rest of the application prevent token exfiltration in the case of XSS 
 in your web application.
+
+## Picking objects with `ObjectPicker`
+
+`ObjectPicker` is for a host application that needs the user to choose objects, for example as job inputs, rather than to download them. It holds no client, federation metadata or token. You decide how a collection is listed by passing `listObjects`. It can call `list` from `@pelicanplatform/web-client` from the browser, or call your own server, which lists on the user's behalf and keeps any token out of the page.
+
+```tsx
+"use client";
+
+import { ObjectPicker } from "@pelicanplatform/components";
+import type { ObjectList } from "@pelicanplatform/web-client";
+
+async function listObjects(path: string): Promise<ObjectList[]> {
+  const res = await fetch(`/api/list?path=${encodeURIComponent(path)}`);
+  if (!res.ok) throw new Error(`Listing ${path} failed: ${res.status}`);
+  return res.json();
+}
+
+export default function ChooseInputs({ onDone }: { onDone: (paths: string[]) => void }) {
+  return (
+    <ObjectPicker
+      listObjects={listObjects}
+      initialPath="/ospool/uc-shared/public"
+      multiple
+      onPicked={onDone}
+      onCancel={() => onDone([])}
+    />
+  );
+}
+```
+
+| Prop | Default | Description |
+| --- | --- | --- |
+| `listObjects` | required | `(path) => Promise<ObjectList[]>`. Returns a collection's entries as a WebDAV `PROPFIND` with `Depth: 1` describes them. The collection's own entry, and any entry outside the collection, are ignored. A rejection is shown with a Retry button. |
+| `initialPath` | required | The collection to open first. |
+| `rootPath` | `initialPath` | The picker never navigates above this collection. |
+| `multiple` | `false` | Allow more than one object to be picked. Picks persist while the user moves between collections. |
+| `onPicked` | required | Called with the picked object paths, such as `/ospool/uc-shared/public/data.csv`, when the user confirms. |
+| `onCancel` | — | Called when the user cancels. Without it there is no Cancel button. |
+| `confirmLabel` | `"Select"` | Text of the confirm button. |
+
+`onPicked` returns object paths, not URLs. Prefix them with the federation, as in `pelican://osg-htc.org/ospool/...`, if your application needs URLs.
 
 ## Building a custom UI with `usePelicanClient`
 
