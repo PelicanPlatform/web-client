@@ -1,10 +1,12 @@
 "use client";
 
-import { Alert, Box, Breadcrumbs, Button, Link, Paper, Skeleton, Typography } from "@mui/material";
+import { Alert, Box, Button, Paper, Skeleton, Typography } from "@mui/material";
+import { isWithin, normalizePath, parentOf } from "@pelicanplatform/web-client";
 import type { ObjectList } from "@pelicanplatform/web-client";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import ObjectView from "../ObjectView";
+import PathBreadcrumbs from "../PathBreadcrumbs";
 
 export interface ObjectPickerProps {
   /**
@@ -25,19 +27,6 @@ export interface ObjectPickerProps {
   onCancel?: () => void;
   /** Text of the confirm button. Defaults to "Select". */
   confirmLabel?: string;
-}
-
-/** `/a/b/` and `/a/b` name the same collection. */
-function normalizePath(path: string): string {
-  return path.replace(/\/+$/, "") || "/";
-}
-
-function isWithin(parent: string, path: string): boolean {
-  return parent === "/" ? path.startsWith("/") : path === parent || path.startsWith(`${parent}/`);
-}
-
-function parentOf(path: string): string {
-  return path.slice(0, path.lastIndexOf("/")) || "/";
 }
 
 /**
@@ -127,39 +116,9 @@ function ObjectPicker({
 
   const selected = useMemo(() => new Set(picked), [picked]);
 
-  const crumbs = useMemo(() => {
-    const below = path === root ? [] : path.slice(root === "/" ? 1 : root.length + 1).split("/");
-    const trail = [{ label: root, path: root }];
-    let at = root === "/" ? "" : root;
-    for (const segment of below) {
-      at = `${at}/${segment}`;
-      trail.push({ label: segment, path: at });
-    }
-    return trail;
-  }, [path, root]);
-
   return (
     <Box display="flex" flexDirection="column" gap={1}>
-      <Breadcrumbs aria-label="Collection path" maxItems={6}>
-        {crumbs.map((crumb, index) =>
-          index === crumbs.length - 1 ? (
-            <Typography key={crumb.path} color="text.primary" variant="body2">
-              {crumb.label}
-            </Typography>
-          ) : (
-            <Link
-              key={crumb.path}
-              component="button"
-              variant="body2"
-              underline="hover"
-              color="inherit"
-              onClick={() => navigate(crumb.path)}
-            >
-              {crumb.label}
-            </Link>
-          ),
-        )}
-      </Breadcrumbs>
+      <PathBreadcrumbs rootPath={root} path={path} onClick={navigate} />
       <Paper elevation={1}>
         {loading ? (
           <Skeleton variant="rectangular" height="350px" width="100%" />
