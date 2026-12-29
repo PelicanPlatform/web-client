@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Box, IconButton, TextField, IconButtonProps, TextFieldProps, Collapse } from "@mui/material";
 
-interface ExpandableIconButtonProps {
+interface AddDirectoryButtonProps {
   /**
    * The icon to display when collapsed
    */
@@ -62,18 +62,18 @@ interface ExpandableIconButtonProps {
  * A button that starts as an icon and expands to an input field on click.
  * Useful for inline editing or adding items without cluttering the UI.
  */
-const ExpandableIconButton = ({
+const AddDirectoryButton = ({
                                 icon,
                                 onSubmit,
                                 onChange,
-                                placeholder = "Collection Name",
+                                placeholder = "Directory Name",
                                 defaultValue = "",
                                 iconButtonProps,
                                 textFieldProps,
                                 autoFocus = true,
                                 collapseOnBlur = true,
                                 expandedWidth = 200,
-                              }: ExpandableIconButtonProps) => {
+                              }: AddDirectoryButtonProps) => {
   const [expanded, setExpanded] = useState(false);
   const [value, setValue] = useState(defaultValue);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -160,4 +160,4 @@ const ExpandableIconButton = ({
   );
 };
 
-export default ExpandableIconButton;
+export default AddDirectoryButton;

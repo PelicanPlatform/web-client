@@ -7,6 +7,8 @@ import {
   PelicanClientProvider,
   usePelicanClient,
 } from "@pelicanplatform/hooks";
+import { namespaceForPath } from "@pelicanplatform/web-client";
+
 import AuthenticatedClient from "../AuthenticatedClient";
 
 export interface OriginClientProviderProps {
@@ -60,6 +62,10 @@ export type OriginClientProps = Omit<OriginClientProviderProps, "children"> & Or
 /** What OriginClientBody needs from its OriginClientProvider. */
 const OriginClientConfigContext = createContext<{ host: string; namespaces: OriginNamespaceConfig[] } | null>(null);
 
+/** The prefix of the namespace the path is in, or undefined when it is in none of them. */
+const prefixAt = (path: string | null, namespaces: OriginNamespaceConfig[]) =>
+  path ? namespaceForPath(path, namespaces.map((ns) => ns.prefix)) : undefined;
+
 /**
  * Auto-login gate.
  *
@@ -71,8 +77,9 @@ const OriginClientConfigContext = createContext<{ host: string; namespaces: Orig
  * forever: settled = authorized, OR we returned from the issuer and the exchange didn't produce
  * a token, OR login threw.
  *
- * It does not attempt a login at all, and reveals `children` straight away, for a namespace that
- * is readable without a token (`requireToken: false`) or whose issuer could not be discovered:
+ * It does not attempt a login at all, and reveals `children` straight away, for a path outside
+ * every supplied namespace, or a namespace that is readable without a token
+ * (`requireToken: false`) or whose issuer could not be discovered:
  * there is nothing to sign in for, and waiting would only hold the skeleton until the safety
  * timeout.
  *
@@ -95,16 +102,16 @@ function OriginAutoLoginGate({
 
   // The namespace being opened, from the supplied config rather than the provider's resolved
   // `namespace`, which lags a namespace switch until its metadata loads.
-  const target = namespaces
-    .filter((ns) => !!objectPath && (objectPath === ns.prefix || objectPath.startsWith(ns.prefix + "/")))
-    .sort((a, b) => b.prefix.length - a.prefix.length)[0];
+  const targetPrefix = prefixAt(objectPath, namespaces);
+  const target = namespaces.find((ns) => ns.prefix === targetPrefix);
   // Once resolved, the provider's view wins: it marks a namespace token-required when the server
   // refuses a read the config said was public.
   const targetRequiresToken =
     (namespace && target && namespace.prefix === target.prefix ? namespace.requireToken : target?.requireToken) ?? true;
-  // Nothing to sign in for: the namespace is readable without a token, or its issuer could not be
-  // discovered. Either way waiting on a login would only hold the skeleton until the safety timeout.
-  const skip = !!target && (!targetRequiresToken || oidcUnavailable.includes(target.prefix));
+  // Nothing to sign in for: the path is in none of the supplied namespaces, the namespace is
+  // readable without a token, or its issuer could not be discovered. In each case waiting on a login
+  // would only hold the skeleton until the safety timeout.
+  const skip = target ? !targetRequiresToken || oidcUnavailable.includes(target.prefix) : !!objectPath;
 
   const active = enabled && enableAuth && !skip;
   // Holding a valid token counts as auth having settled, even when its scopes grant no storage
@@ -112,7 +119,7 @@ function OriginAutoLoginGate({
   // on `authorized`, which never flips for such a token, until the safety timeout.
   const hasToken = authorized || authenticatedNoAccess;
 
-  const started = useRef<Set<string>>(new Set()); // prefixes we've kicked off a login for this load
+  const started = useRef<Set<string>>(new Set()); // prefixes with a login attempt that has not produced a token
   // Whether this load is a return from the interactive redirect. Captured during the first render,
   // before any effect runs: the provider's useAuthExchange strips ?code from the URL in its first
   // effect, which (as a parent effect) runs before this gate ever sees `authReconciled` true.
@@ -128,7 +135,11 @@ function OriginAutoLoginGate({
 
   useEffect(() => {
     // The redirect return is resolved once a token lands; later namespace switches auto-login normally.
-    if (hasToken) sawCode.current = false;
+    if (hasToken) {
+      sawCode.current = false;
+      // Allow another login if this token is later dropped, as when the session ends.
+      if (prefix) started.current.delete(prefix);
+    }
     if (!active || hasToken || !prefix) return;
     if (settled.has(prefix)) return;
     // Don't trust cached auth until the SW reconcile has run once — otherwise a stale token races
@@ -216,7 +227,7 @@ function OriginClientSkeleton() {
  * selector but is seeded from the supplied namespaces instead of a federation listing.
  */
 function OriginNamespaceSelector({ originHost, namespaces }: { originHost: string; namespaces: OriginNamespaceConfig[] }) {
-  const { namespace, setObjectUrl } = usePelicanClient();
+  const { objectPath, setObjectUrl } = usePelicanClient();
 
   const handleChange = (event: SelectChangeEvent<string>) => {
     const selected = namespaces.find((ns) => ns.prefix === event.target.value);
@@ -229,7 +240,8 @@ function OriginNamespaceSelector({ originHost, namespaces }: { originHost: strin
     setObjectUrl(`pelican://${originHost}${selected.prefix}`);
   };
 
-  const value = namespaces.find((ns) => ns.prefix === namespace?.prefix)?.prefix ?? namespaces[0]?.prefix ?? "";
+  // Blank when the browser is in none of them, so that any of them can be picked.
+  const value = prefixAt(objectPath, namespaces) ?? "";
 
   return (
     <FormControl fullWidth>
@@ -297,7 +309,7 @@ export function OriginClientBody({ autoLogin = true }: OriginClientBodyProps) {
     throw new Error("OriginClientBody must be rendered inside an OriginClientProvider");
   }
   const { host, namespaces } = config;
-  const { authRefreshed } = usePelicanClient();
+  const { authRefreshed, objectPath } = usePelicanClient();
 
   // Hold everything until a token from before this mount has been renewed or dropped, so the
   // browser never lists with one that is out of date.
@@ -307,8 +319,8 @@ export function OriginClientBody({ autoLogin = true }: OriginClientBodyProps) {
 
   return (
     <OriginAutoLoginGate enabled={autoLogin} namespaces={namespaces}>
-      {/* With a single namespace there is nothing to choose between. */}
-      {namespaces.length > 1 && (
+      {/* Inside the only namespace there is nothing to choose; from outside it, this leads in. */}
+      {(namespaces.length > 1 || !prefixAt(objectPath, namespaces)) && (
         <Box mb={2}>
           <OriginNamespaceSelector originHost={host} namespaces={namespaces} />
         </Box>

@@ -1,15 +1,15 @@
 "use client";
 
-import {Alert, Badge, Box, Button, IconButton, Paper, Skeleton, Snackbar } from "@mui/material";
-import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {Alert, Badge, Box, Button, IconButton, Paper, Skeleton, Snackbar, Typography } from "@mui/material";
+import {ReactNode, useCallback, useEffect, useMemo, useRef, useState} from "react";
 
 import ClientMetadata from "../ClientMetadata";
 import ObjectUpload, { ObjectUploadRef } from "../ObjectUpload";
 import ObjectView from "../ObjectView";
 import CollectionView from "../CollectionView";
-import {ObjectList, parseObjectUrl} from "@pelicanplatform/web-client";
+import {ObjectListing, ObjectListingStatus, parseObjectUrl, permissionsAt, verifyToken} from "@pelicanplatform/web-client";
 import { UploadFile, List, CreateNewFolderOutlined, Login } from "@mui/icons-material";
-import AddCollectionButton from "../AddCollectionButton";
+import AddDirectoryButton from "../AddDirectoryButton";
 import {usePelicanClient} from "@pelicanplatform/hooks";
 import {DownloadManager} from "../DownloadManager";
 
@@ -21,6 +21,14 @@ export interface AuthenticatedClientProps {
    */
   showLogin?: boolean;
 }
+
+/** What to tell the user when a listing has nothing to show, other than an empty directory. */
+const LISTING_MESSAGES: Record<Exclude<ObjectListingStatus, "ok" | "login-required">, string> = {
+  "forbidden": "You don't have permission to view this directory.",
+  "not-found": "This directory doesn't exist.",
+  "unknown-namespace": "This location isn't available. It may not exist, or you may need to sign in to view it.",
+  "error": "This directory could not be loaded.",
+};
 
 /**
  * Inner component that uses the context
@@ -43,39 +51,72 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
     handleUpload,
     federation,
     namespace,
-    getObjectList,
+    getObjectListing,
+    refreshAuthorization,
     downloadsInProgress
   } = usePelicanClient();
 
   const uploadRef = useRef<ObjectUploadRef>(null);
 
-  const [objectList, setObjectList] = useState<ObjectList[]>([]);
+  // null until the first listing settles.
+  const [listing, setListing] = useState<ObjectListing | null>(null);
+  const objectList = listing?.objects ?? [];
   const [listLoading, setListLoading] = useState<boolean>(false);
   const [muteError, setMuteError] = useState<boolean>(true);
 
   const [showCollections, setShowCollections] = useState<boolean>(false);
   const [highlightCollections, setHighlightCollections] = useState<boolean>(false);
 
+  // Identifies the token in use, so a listing refused for want of one is retried when it arrives.
+  const token = namespace?.token;
+  const tokenKey = token ? `${token.iat}:${token.exp}:${token.scope}` : "";
+
+  // The objectUrl whose objects are on screen, if any.
+  const shownUrl = useRef<string | null>(null);
+
   // Single source of truth: refetch the listing whenever the active objectUrl changes — whether
   // from the namespace selector, a deep link, exploring into a folder, or any consumer calling
-  // setObjectUrl. Navigation handlers below only need to setObjectUrl; this effect does the fetch
-  // and mirrors the URL to ?url for deep-linking. The cancelled guard drops a stale in-flight
-  // result if the user switches again before it resolves.
+  // setObjectUrl — or the token does. Navigation handlers below only need to setObjectUrl; this
+  // effect does the fetch and mirrors the URL to ?url for deep-linking. The cancelled guard drops
+  // a stale in-flight result if the user switches again before it resolves. A listing already on
+  // screen stays there while it is reloaded for a renewed token.
   useEffect(() => {
     if (!objectUrl) return;
     let cancelled = false;
     (async () => {
-      setListLoading(true);
+      setListLoading(shownUrl.current !== objectUrl);
       const params = new URLSearchParams(window.location.search);
       params.set("url", objectUrl);
       window.history.replaceState(null, "", `?${params.toString()}`);
-      const list = await getObjectList(objectUrl, false);
+      const result = await getObjectListing(objectUrl, false);
       if (cancelled) return;
-      setObjectList(list);
+      shownUrl.current = result.status === "ok" ? objectUrl : null;
+      setListing(result);
       setListLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [objectUrl, getObjectList]);
+  }, [objectUrl, getObjectListing, tokenKey]);
+
+  // An expired token allows nothing, which is not the same as a token that lacks permission: get a
+  // fresh one instead of reporting what this one can't do. If that fails the token is dropped,
+  // leaving the signed-out view.
+  const signInExpired = enableAuth && !!namespace?.requireToken && !!token && !verifyToken(token);
+  const prefix = namespace?.prefix;
+  const [renewingPrefix, setRenewingPrefix] = useState<string | null>(null);
+  useEffect(() => {
+    if (!signInExpired || !prefix) return;
+    setRenewingPrefix(prefix);
+    refreshAuthorization()
+      .catch((e) => console.warn("Renewing an expired token failed:", e))
+      .finally(() => setRenewingPrefix((p) => (p === prefix ? null : p)));
+    // refreshAuthorization changes with the location; one renewal per expiry is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signInExpired, prefix]);
+  const renewing = !!prefix && renewingPrefix === prefix;
+
+  // The collections list is opened over one location; moving elsewhere, from here or from the
+  // host page, closes it.
+  useEffect(() => setShowCollections(false), [objectUrl]);
 
   // On mount, seed objectUrl from a ?url deep link if present; the effect above does the fetching.
   useEffect(() => {
@@ -98,10 +139,10 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
   const handleUploadWithRefresh = useCallback(async (file: File) => {
     await handleUpload(file);
     // Refresh the object list after successful upload
-    setObjectList(await getObjectList(objectUrl, true));
-  }, [handleUpload, getObjectList, objectUrl]);
+    setListing(await getObjectListing(objectUrl, true));
+  }, [handleUpload, getObjectListing, objectUrl]);
 
-  const collectionPath = useMemo(() => {
+  const directoryPath = useMemo(() => {
     // If no namespace this can't be determined
     if (!namespace) return undefined;
     try {
@@ -110,39 +151,30 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
     } catch {}
   }, [namespace, objectUrl]);
 
-  // On a require-token namespace, listing is only possible inside a collection the token
-  // grants read on. When the current path is outside every readable collection (e.g. the
-  // namespace root right after login), the listing can't succeed — show the collections
-  // picker instead of an empty/erroring listing.
-  const pathWithinReadableCollection = useMemo(() => {
-    if (!namespace?.requireToken || !enableAuth) return true;
+  // What the token allows at the current path.
+  const permissions = useMemo(() => {
+    if (!namespace) return [];
     try {
-      const { objectPath } = parseObjectUrl(objectUrl);
-      return collections
-        .filter((c) => c.permissions.includes("read"))
-        .some((c) => {
-          const granted = `${namespace.prefix}${c.href === "/" ? "" : c.href}`;
-          return objectPath === granted || objectPath.startsWith(`${granted}/`);
-        });
+      return permissionsAt(namespace, parseObjectUrl(objectUrl).objectPath);
     } catch {
-      return true;
+      return [];
     }
-  }, [namespace, enableAuth, collections, objectUrl]);
+  }, [namespace, objectUrl]);
+  const canWrite = permissions.includes("create") || permissions.includes("modify");
 
-  // When the token grants collections, flag them on the collections toggle. Open the collections
-  // list only when the current location is outside every collection the token can read (e.g. the
-  // namespace root right after login): a host page that opens the client inside a collection
-  // should land in that collection rather than behind the list. Runs when the granted
-  // collections change, not on every navigation, so it never reopens the list over a collection
-  // the user has since moved into.
+  // On a require-token namespace, listing is only possible inside a collection the token
+  // grants read on. Outside every one of them (e.g. the namespace root right after login) the
+  // listing can't succeed, so the collections list is shown instead — unless the token allows
+  // uploading here, where leaving would take that away.
+  const listable = !namespace?.requireToken || !enableAuth || permissions.includes("read");
+  const uploadOnly = !listable && canWrite;
+  const atNamespaceRoot = !directoryPath || directoryPath === "/";
+
+  // Flag the collections the token grants on the collections toggle.
   useEffect(() => {
     if (!namespace || !federation) return;
     if (collections.length > 0) {
       setHighlightCollections(true);
-      if (!pathWithinReadableCollection) {
-        setShowCollections(true);
-        setMuteError(true);
-      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collections]);
@@ -172,15 +204,15 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
           )}
           <Box display={"flex"} gap={1} my={1} justifyContent={'space-between'}>
             <ClientMetadata
-              federation={federation?.hostname}
               namespace={namespace?.prefix}
-              collectionPath={collectionPath}
+              directoryPath={directoryPath}
+              onNavigate={(path) => setObjectUrl(`pelican://${federation?.hostname}${path}`)}
               onUpload={!authorized ? () => uploadRef.current?.triggerFileSelect() : undefined}
             />
             <Box display={'flex'} mb={-1}>
               {authorized && enableAuth && (
                 <>
-                  <AddCollectionButton
+                  <AddDirectoryButton
                     icon={<CreateNewFolderOutlined />}
                     onSubmit={(i) => {
                       // Ensure the input starts with a "/" and does not end with a "/"
@@ -216,20 +248,29 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
             </Box>
           </Box>
           <Paper elevation={1}>
-            {(showCollections || !pathWithinReadableCollection) && authorized && enableAuth ? (
-              <CollectionView
-                collections={collections}
-                onExplore={(collectionPath: string) => {
-                  if (!federation || !namespace) return;
-                  setObjectUrl(`pelican://${federation.hostname}${namespace.prefix}${collectionPath}`);
-                  setShowCollections(false);
-                }}
-              />
-            ) : loading || listLoading ? (
+            {renewing ? (
+              <Skeleton variant={"rectangular"} height={"350px"} width={"100%"} />
+            ) : (showCollections || (!listable && !uploadOnly)) && authorized && enableAuth && !signInExpired ? (
+              <>
+                {!listable && !atNamespaceRoot && (
+                  <Alert severity="warning">
+                    You don&apos;t have permission to view {directoryPath}. These are the collections you can open:
+                  </Alert>
+                )}
+                <CollectionView
+                  collections={collections}
+                  onExplore={(collectionPath: string) => {
+                    if (!federation || !namespace) return;
+                    setObjectUrl(`pelican://${federation.hostname}${namespace.prefix}${collectionPath}`);
+                    setShowCollections(false);
+                  }}
+                />
+              </>
+            ) : loading || listLoading || (!!objectUrl && listing === null) ? (
               <Skeleton variant={"rectangular"} height={"350px"} width={"100%"} />
             ) : authenticatedNoAccess && objectList.length === 0 ? (
               // Signed in, but the token grants no storage access: say so explicitly instead
-              // of showing the login prompt or the empty-collection screen. (If the namespace
+              // of showing the login prompt or the empty-directory screen. (If the namespace
               // is publicly readable and objects listed anyway, the listing still shows.)
               <Box
                 pt={4}
@@ -255,12 +296,21 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
                   </Button>
                 )}
               </Box>
+            ) : uploadOnly ? (
+              <ListingMessage>You can upload files here, but you don&apos;t have permission to view them.</ListingMessage>
+            ) : listing && listing.status !== "ok" && listing.status !== "login-required" ? (
+              <ListingMessage>
+                {listing.status === "not-found" && canWrite
+                  ? "This path has no objects yet."
+                  : LISTING_MESSAGES[listing.status]}
+              </ListingMessage>
             ) : (
               <ObjectView
                 objectList={objectList}
-                collectionPath={collectionPath}
+                emptyMessage={canWrite ? undefined : "This directory is empty."}
+                collectionPath={directoryPath}
                 onDownload={(x) => handleDownload(`pelican://${federation?.hostname}${x}`)}
-                loginRequired={authorizationRequired && !authorized}
+                loginRequired={authorizationRequired && (!authorized || signInExpired)}
                 canLogin={showLogin}
                 onLoginRequest={handleLogin}
                 namespace={namespace?.prefix}
@@ -287,6 +337,17 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
           </Alert>
         </Snackbar>
       </Box>
+    </Box>
+  );
+}
+
+/** Stands in for the listing when there is none to show. */
+function ListingMessage({ children }: { children: ReactNode }) {
+  return (
+    <Box p={4} display="flex" alignItems="center" justifyContent="center" minHeight={300}>
+      <Typography variant="h6" component="p" color="textSecondary" align="center">
+        {children}
+      </Typography>
     </Box>
   );
 }

@@ -102,6 +102,7 @@ usePelicanClient must be used within a PelicanClientProvider.
 | --- | --- |
 | `setObjectUrl(url)` | Navigate to a new `pelican://` URL (a `useState` setter — accepts a value or updater). |
 | `getObjectList(url?, forceRefresh?)` | List objects at `url` (defaults to `objectUrl`); TTL-cached unless `forceRefresh`. Returns `ObjectList[]`. |
+| `getObjectListing(url?, forceRefresh?)` | As `getObjectList`, but returns `{ status, objects }`, where `status` tells an empty directory (`ok`) from `login-required`, `forbidden`, `not-found`, `unknown-namespace` and `error`. |
 | `invalidateObjectListCache(url?)` | Drop cached listings for `url` (and its parents), or all if omitted. |
 | `handleDownload(url)` | Stream a download of the object at `url` through the service worker. |
 | `handleUpload(file, url?)` | Upload a `File` to `url` (defaults to `objectUrl`); invalidates the relevant list cache. |

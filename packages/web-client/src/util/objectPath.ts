@@ -1,11 +1,11 @@
 /**
  * Helpers for object paths such as `/namespace/dir/object.txt`.
  *
- * Collections arrive both with and without a trailing slash (a PROPFIND names a collection
- * `/a/b/`, a URL usually `/a/b`), so these treat the two forms as the same collection.
+ * Directories arrive both with and without a trailing slash (a PROPFIND names a directory
+ * `/a/b/`, a URL usually `/a/b`), so these treat the two forms as the same directory.
  */
 
-/** Drops trailing slashes: `/a/b/` and `/a/b` name the same collection. The root stays `/`. */
+/** Drops trailing slashes: `/a/b/` and `/a/b` name the same directory. The root stays `/`. */
 export function normalizePath(path: string): string {
   return path.replace(/\/+$/, "") || "/";
 }
@@ -20,7 +20,7 @@ export function isWithin(parent: string, path: string): boolean {
   return base === "/" ? target.startsWith("/") : target === base || target.startsWith(`${base}/`);
 }
 
-/** The collection holding `path`: `/a/b/c` gives `/a/b`, `/a` gives `/`, and `/` gives `/`. */
+/** The directory holding `path`: `/a/b/c` gives `/a/b`, `/a` gives `/`, and `/` gives `/`. */
 export function parentOf(path: string): string {
   const target = normalizePath(path);
   return target.slice(0, target.lastIndexOf("/")) || "/";

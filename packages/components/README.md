@@ -53,14 +53,14 @@ export default function Page() {
 }
 ```
 
-That single `AuthenticatedClient` gives you a working browser for the namespace at `initialObjectUrl`: listing objects, navigating into collections/folders, downloading files, and (when `enableAuth` is on and the user logs in) uploading and creating collections.
+That single `AuthenticatedClient` gives you a working browser for the namespace at `initialObjectUrl`: listing objects, navigating into directories, downloading files, and (when `enableAuth` is on and the user logs in) uploading and creating collections.
 
 ### `PelicanClientProvider` props
 
 | Prop | Default | Description |
 | --- | --- | --- |
 | `initialObjectUrl` | `""` | The `pelican://<federation>/<path>` URL to load on mount. |
-| `enableAuth` | `true` | Enables login, upload, and collection-creation UI. Set to `false` for a read-only, public browser. |
+| `enableAuth` | `true` | Enables login, upload, and directory-creation UI. Set to `false` for a read-only, public browser. |
 | `children` | — | Your component tree. |
 
 The provider handles federation discovery, namespace resolution, token storage (in `sessionStorage`), the OAuth authorization-code flow, object-list caching, and download progress tracking. Components below it stay stateless.
@@ -128,10 +128,10 @@ export default function ChooseInputs({ onDone }: { onDone: (paths: string[]) => 
 
 | Prop | Default | Description |
 | --- | --- | --- |
-| `listObjects` | required | `(path) => Promise<ObjectList[]>`. Returns a collection's entries as a WebDAV `PROPFIND` with `Depth: 1` describes them. The collection's own entry, and any entry outside the collection, are ignored. A rejection is shown with a Retry button. |
-| `initialPath` | required | The collection to open first. |
-| `rootPath` | `initialPath` | The picker never navigates above this collection. |
-| `multiple` | `false` | Allow more than one object to be picked. Picks persist while the user moves between collections. |
+| `listObjects` | required | `(path) => Promise<ObjectList[]>`. Returns a directory's entries as a WebDAV `PROPFIND` with `Depth: 1` describes them. The directory's own entry, and any entry outside the directory, are ignored. A rejection is shown with a Retry button. |
+| `initialPath` | required | The directory to open first. |
+| `rootPath` | `initialPath` | The picker never navigates above this directory. |
+| `multiple` | `false` | Allow more than one object to be picked. Picks persist while the user moves between directories. |
 | `onPicked` | required | Called with the picked object paths, such as `/ospool/uc-shared/public/data.csv`, when the user confirms. |
 | `onCancel` | — | Called when the user cancels. Without it there is no Cancel button. |
 | `confirmLabel` | `"Select"` | Text of the confirm button. |
@@ -195,6 +195,7 @@ The context exposes everything the built-in components use, including:
 
 - `objectUrl` / `setObjectUrl` — the currently viewed `pelican://` URL.
 - `getObjectList(url?, forceRefresh?)` — list objects (TTL-cached); returns `ObjectList[]`.
+- `getObjectListing(url?, forceRefresh?)` — as `getObjectList`, but returns `{ status, objects }` so you can say why nothing is listed.
 - `handleDownload(url)` / `handleUpload(file, url?)` — stream a download / upload a `File`.
 - `handleLogin()` — start the OAuth authorization-code flow for the current namespace.
 - `authorized`, `authorizationRequired`, `loading`, `error`, `setError`.
