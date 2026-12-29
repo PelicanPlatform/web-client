@@ -204,9 +204,9 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
           )}
           <Box display={"flex"} gap={1} my={1} justifyContent={'space-between'}>
             <ClientMetadata
-              federation={federation?.hostname}
               namespace={namespace?.prefix}
-              collectionPath={directoryPath}
+              directoryPath={directoryPath}
+              onNavigate={(path) => setObjectUrl(`pelican://${federation?.hostname}${path}`)}
               onUpload={!authorized ? () => uploadRef.current?.triggerFileSelect() : undefined}
             />
             <Box display={'flex'} mb={-1}>

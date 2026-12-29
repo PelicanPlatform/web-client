@@ -48,7 +48,8 @@ function PathBreadcrumbs({ rootPath, path, onClick }: PathBreadcrumbsProps) {
       aria-label="Current path"
       separator="/"
       // Size the list items and separator to the crumbs' own text rather than the inherited font.
-      sx={{ typography: "body2", "& .MuiBreadcrumbs-separator": { mx: 0.5 } }}
+      // Set on the list itself: a theme with responsive font sizes overrides it on the root.
+      sx={{ "& .MuiBreadcrumbs-ol": { typography: "body2" }, "& .MuiBreadcrumbs-separator": { mx: 0.5 } }}
     >
       {crumbs.map((crumb, index) => {
         const fontWeight = index === 0 ? "bold" : undefined;

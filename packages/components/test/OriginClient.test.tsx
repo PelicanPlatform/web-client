@@ -192,3 +192,25 @@ describe("when the token expires while the browser is open", () => {
     expect(screen.queryByText(/don't have permission/)).toBeNull();
   });
 });
+
+const PUBLIC = [{ prefix: "/priv", issuer: `${ORIGIN}/issuer`, requireToken: false }];
+const location = () => screen.getByRole("navigation", { name: "Current path" });
+
+test("at the namespace root the header shows just the namespace", async () => {
+  listings["/priv"] = { status: 207, body: listingOf("/priv", "data.csv") };
+  open("/priv", { namespaces: PUBLIC });
+  await screen.findByText("/data.csv");
+  expect(location().textContent).toBe("/priv");
+});
+
+test("a directory in the header opens it", async () => {
+  listings["/priv/a/b"] = { status: 207, body: listingOf("/priv/a/b", "deep.csv") };
+  listings["/priv/a"] = { status: 207, body: listingOf("/priv/a", "shallow.csv") };
+  open("/priv/a/b", { namespaces: PUBLIC });
+  await screen.findByText("/deep.csv");
+  expect(location().textContent).toBe("/priv/a/b");
+
+  fireEvent.click(screen.getByRole("button", { name: "a" }));
+  expect(await screen.findByText("/shallow.csv")).toBeTruthy();
+  expect(location().textContent).toBe("/priv/a");
+});
