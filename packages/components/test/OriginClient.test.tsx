@@ -87,6 +87,27 @@ test("a path in none of the namespaces is not reported as an empty directory", a
   expect(propfinds()).toEqual([]);
 });
 
+test("a path in none of the namespaces does not wait for a login", async () => {
+  open("/hidden/alice", { autoLogin: true });
+  expect(await screen.findByText(/may need to sign in to view it/)).toBeTruthy();
+  expect(mockSilentLogin).not.toHaveBeenCalled();
+});
+
+test.each([1, 2])("the selector leads from outside every namespace into one of %d", async (count) => {
+  const namespaces = ["/pub", "/more"].slice(0, count).map((prefix) => ({ prefix, issuer: `${ORIGIN}/issuer`, requireToken: false }));
+  listings["/pub"] = { status: 207, body: listingOf("/pub", "data.csv") };
+  open("/hidden/alice", { autoLogin: false, namespaces });
+  await screen.findByText(/may need to sign in to view it/);
+
+  const selector = screen.getByRole("combobox");
+  expect(selector.textContent).not.toMatch(/pub|more/);
+  fireEvent.mouseDown(selector);
+  fireEvent.click(await screen.findByRole("option", { name: "/pub" }));
+  expect(await screen.findByText("/data.csv")).toBeTruthy();
+  // With one namespace there is nothing left to choose.
+  expect(screen.queryAllByRole("combobox")).toHaveLength(count - 1);
+});
+
 test("a private path asks a visitor who is not signed in to authenticate", async () => {
   open("/priv/alice", { autoLogin: false });
   expect(await screen.findByText(/Authentication is required/)).toBeTruthy();
@@ -135,4 +156,11 @@ test("a failed listing is not reported as an empty directory", async () => {
   listings["/priv/alice"] = { status: 500 };
   open("/priv/alice");
   expect(await screen.findByText("This directory could not be loaded.")).toBeTruthy();
+});
+
+test("a link below a namespace at the root signs in", async () => {
+  mockExchange.mockResolvedValue(tokenWith("storage.read:/alice"));
+  listings["/alice"] = { status: 207, body: listingOf("/alice", "data.csv") };
+  open("/alice", { namespaces: [{ prefix: "/", issuer: `${ORIGIN}/issuer`, requireToken: true }] });
+  expect(await screen.findByText("/data.csv")).toBeTruthy();
 });
