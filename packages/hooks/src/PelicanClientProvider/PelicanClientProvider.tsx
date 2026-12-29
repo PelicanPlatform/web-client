@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FederationStore,
+  NotFoundError,
   ObjectList,
+  ObjectListing,
   ObjectPrefixStore,
   UnauthenticatedError,
   UnauthorizedError,
@@ -12,9 +14,11 @@ import {
   fetchOpenIDConfiguration,
   download,
   cancelDownload as swCancelDownload,
-  list,
+  isWithin,
+  listExisting,
   namespaceForPath,
   parseObjectUrl,
+  permissionsAt,
   parseOauthState,
   put,
   startAuthorizationCodeFlow,
@@ -40,6 +44,12 @@ import { useSessionStorage } from "../helpers/useSessionStorage";
 import { useCodeVerifier } from "../helpers/useCodeVerifier";
 import { useAuthExchange } from "../helpers/useAuthExchange";
 import {DownloadProgress} from "../types";
+
+// Effects do not run while server rendering, where useLayoutEffect warns in older React versions.
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/** Origin-local mode was pointed at a path that none of the supplied namespaces contains. */
+class UnknownNamespaceError extends Error {}
 
 /** A namespace served by an Origin, supplied directly in Origin-local mode. */
 export interface OriginNamespaceConfig {
@@ -367,10 +377,10 @@ function PelicanClientProvider({
 
       // Match the supplied namespace whose prefix is the longest prefix of the object path.
       const config = Array.from(originConfigByPrefix.values())
-        .filter((ns) => objectPath === ns.prefix || objectPath.startsWith(ns.prefix + "/") || objectPath.startsWith(ns.prefix))
+        .filter((ns) => isWithin(ns.prefix, objectPath))
         .sort((a, b) => b.prefix.length - a.prefix.length)[0];
       if (!config) {
-        throw new Error(`No configured Origin namespace matches ${targetObjectUrl}`);
+        throw new UnknownNamespaceError(`No configured Origin namespace matches ${targetObjectUrl}`);
       }
 
       const cached = federation.namespaces[config.prefix];
@@ -510,10 +520,12 @@ function PelicanClientProvider({
     return fetchPromise;
   }, [federations, prefixToNamespace, localOnly, originHost, originBaseUrl, publicClientId, originConfigByPrefix]);
 
-  // Store the latest ensureMetadata function in a ref
+  // The latest ensureMetadata, for callbacks that should not change identity with it. Updated in
+  // a layout effect because children's effects run before this component's: a child that lists as
+  // soon as a token arrives must already reach the ensureMetadata that knows about the token.
   const ensureMetadataRef = useRef(ensureMetadata);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     ensureMetadataRef.current = ensureMetadata;
   }, [ensureMetadata]);
 
@@ -533,7 +545,10 @@ function PelicanClientProvider({
       try {
         await ensureMetadataRef.current(objectUrl, "collection");
       } catch (e) {
-        setError(`Failed to fetch metadata for ${objectUrl}: ${e}`);
+        // A path in no namespace is reported by the listing's status instead.
+        if (!(e instanceof UnknownNamespaceError)) {
+          setError(`Failed to fetch metadata for ${objectUrl}: ${e}`);
+        }
       }
 
       setLoading(false);
@@ -541,10 +556,10 @@ function PelicanClientProvider({
   }, [objectUrl]);
 
   /**
-   * Get the list of objects at the specified URL.
-   * Results are cached with a TTL to avoid redundant requests.
+   * List the objects at the specified URL, with the reason when there are none to give.
+   * Successful listings are cached with a TTL to avoid redundant requests.
    */
-  const getObjectList = useCallback(async (targetObjectUrl?: string, forceRefresh = false): Promise<ObjectList[]> => {
+  const getObjectListing = useCallback(async (targetObjectUrl?: string, forceRefresh = false): Promise<ObjectListing> => {
     // Kept out of the try so the catch can identify the namespace a failure belongs to.
     let attemptedNamespace: Namespace | undefined;
     let attemptedHost: string | undefined;
@@ -555,7 +570,7 @@ function PelicanClientProvider({
       if (!forceRefresh) {
         const cached = objectListCache.current.get(urlToFetch);
         if (cached && Date.now() - cached.timestamp < OBJECT_LIST_CACHE_TTL) {
-          return cached.data;
+          return { status: "ok", objects: cached.data };
         }
       }
 
@@ -571,25 +586,20 @@ function PelicanClientProvider({
       // A require-token namespace can only be listed inside a collection the token grants
       // read access on — so never PROPFIND before the scopes are known. Without a valid
       // token, surface the login state (no request fired); with one, only list within a
-      // readable collection — otherwise return nothing and let the UI offer the
-      // collections picker. (requireToken is known up-front in Origin-local mode; for
+      // readable collection — otherwise say so and let the UI offer the collections
+      // picker. (requireToken is known up-front in Origin-local mode; for
       // federated namespaces it's typically unset and the server enforces via 401/403.)
       if (enableAuth && namespace.requireToken) {
         if (!verifyToken(namespace.token)) {
           setAuthorizationRequired(true);
-          return [];
+          return { status: "login-required", objects: [] };
         }
-        const readable = getTokenCollections(namespace).filter((c) => c.permissions.includes("read"));
-        const withinReadable = readable.some((c) => {
-          const granted = `${namespace.prefix}${c.href === "/" ? "" : c.href}`;
-          return objectPath === granted || objectPath.startsWith(`${granted}/`);
-        });
-        if (!withinReadable) {
-          return [];
+        if (!permissionsAt(namespace, objectPath).includes("read")) {
+          return { status: "forbidden", objects: [] };
         }
       }
 
-      let objects = await list(urlToFetch, federation, namespace);
+      let objects = await listExisting(urlToFetch, federation, namespace);
 
       // No longer need authorization
       setAuthorizationRequired(false);
@@ -649,13 +659,20 @@ function PelicanClientProvider({
         timestamp: Date.now()
       });
 
-      return objects;
+      return { status: "ok", objects };
 
     } catch (e) {
       if (e instanceof UnauthenticatedError) {
         setAuthorizationRequired(true);
         cleanExpiredTokens()
-        return [];
+        return { status: "login-required", objects: [] };
+      }
+      if (e instanceof NotFoundError) {
+        setAuthorizationRequired(false);
+        return { status: "not-found", objects: [] };
+      }
+      if (e instanceof UnknownNamespaceError) {
+        return { status: "unknown-namespace", objects: [] };
       }
       // A 403 while holding a VALID token means the server enforces token auth on this
       // namespace regardless of what its config claimed (e.g. requireToken: false supplied
@@ -683,12 +700,22 @@ function PelicanClientProvider({
           };
         });
         setActiveNamespace((p) => (p && p.prefix === prefix ? { ...p, requireToken: true } : p));
-        return [];
+        return { status: "forbidden", objects: [] };
+      }
+      if (e instanceof UnauthorizedError) {
+        return { status: "forbidden", objects: [] };
       }
       setError(`Failed to fetch object list for ${targetObjectUrl || objectUrl}: ${e}`);
-      return [];
+      return { status: "error", objects: [] };
     }
   }, [objectUrl, OBJECT_LIST_CACHE_TTL]);
+
+  /** The objects from getObjectListing alone, for callers that do not need to know why there are none. */
+  const getObjectList = useCallback(
+    async (targetObjectUrl?: string, forceRefresh = false): Promise<ObjectList[]> =>
+      (await getObjectListing(targetObjectUrl, forceRefresh)).objects,
+    [getObjectListing]
+  );
 
   /**
    * Invalidate the object list cache for a specific URL or all URLs.
@@ -1112,6 +1139,7 @@ function PelicanClientProvider({
     collections,
     ensureMetadata,
     getObjectList,
+    getObjectListing,
     invalidateObjectListCache,
     handleDownload,
     cancelDownload,
@@ -1141,6 +1169,7 @@ function PelicanClientProvider({
     collections,
     ensureMetadata,
     getObjectList,
+    getObjectListing,
     invalidateObjectListCache,
     handleDownload,
     cancelDownload,

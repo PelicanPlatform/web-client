@@ -104,6 +104,23 @@ export interface ObjectList {
     status: string;
 }
 
+/**
+ * Why a listing holds what it holds:
+ *  - `ok`: the directory was listed; no objects means it is empty
+ *  - `login-required`: listing it needs a login
+ *  - `forbidden`: signed in, but the token does not allow listing it
+ *  - `not-found`: there is no directory at that path
+ *  - `unknown-namespace`: the path is in none of the namespaces this client serves
+ *  - `error`: the request failed
+ */
+export type ObjectListingStatus = "ok" | "login-required" | "forbidden" | "not-found" | "unknown-namespace" | "error";
+
+/** The outcome of listing a directory. `objects` is empty unless `status` is `ok`. */
+export interface ObjectListing {
+    status: ObjectListingStatus;
+    objects: ObjectList[];
+}
+
 export interface DynamicClientPayload {
     redirect_uris: string[];
     token_endpoint_auth_method: string;

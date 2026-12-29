@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, Dispatch, SetStateAction } from "react";
-import { Federation, Namespace, Collection, ObjectList, UrlType } from "@pelicanplatform/web-client";
+import { Federation, Namespace, Collection, ObjectList, ObjectListing, UrlType } from "@pelicanplatform/web-client";
 import {DownloadProgress} from "../types";
 
 export interface PelicanClientContextValue {
@@ -44,6 +44,9 @@ export interface PelicanClientContextValue {
   }>;
 
   // Action handlers
+  /** List a directory, with a status saying why when there are no objects to show. */
+  getObjectListing: (targetObjectUrl?: string, forceRefresh?: boolean) => Promise<ObjectListing>;
+  /** The objects from getObjectListing alone: empty for any reason, not just an empty directory. */
   getObjectList: (targetObjectUrl?: string, forceRefresh?: boolean) => Promise<ObjectList[]>;
   invalidateObjectListCache: (targetObjectUrl?: string) => void;
   handleDownload: (downloadObjectUrl: string) => Promise<void>;

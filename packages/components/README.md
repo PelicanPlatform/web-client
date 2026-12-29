@@ -195,6 +195,7 @@ The context exposes everything the built-in components use, including:
 
 - `objectUrl` / `setObjectUrl` — the currently viewed `pelican://` URL.
 - `getObjectList(url?, forceRefresh?)` — list objects (TTL-cached); returns `ObjectList[]`.
+- `getObjectListing(url?, forceRefresh?)` — as `getObjectList`, but returns `{ status, objects }` so you can say why nothing is listed.
 - `handleDownload(url)` / `handleUpload(file, url?)` — stream a download / upload a `File`.
 - `handleLogin()` — start the OAuth authorization-code flow for the current namespace.
 - `authorized`, `authorizationRequired`, `loading`, `error`, `setError`.
