@@ -98,6 +98,7 @@ export interface ObjectList {
     getcontentlength: number;
     getlastmodified: string;
     resourcetype: string;
+    /** Whether this is a directory, which WebDAV calls a collection. Unrelated to `Collection`. */
     iscollection: boolean;
     executable: string;
     status: string;
@@ -116,6 +117,10 @@ export type TokenPermission = `storage.read:${string}` | `storage.create:${strin
 
 export type CollectionPermission = 'create' | 'modify' | 'read';
 
+/**
+ * A collection as an Origin defines it: a path access is granted on, here through a token's
+ * storage scopes. The directories inside it are not collections themselves.
+ */
 export interface Collection {
     href: string;
     objectPath: string;

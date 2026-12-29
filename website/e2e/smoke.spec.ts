@@ -27,7 +27,7 @@ test.describe("smoke", () => {
     await page.goto("/public");
 
     const table = page.getByRole("table");
-    const emptyState = page.getByText(/empty collection|Authentication is required/i);
+    const emptyState = page.getByText(/empty directory|Authentication is required/i);
     await expect(table.or(emptyState).first()).toBeVisible({ timeout: 30_000 });
 
     expect(errors, `page errors: ${errors.join("\n")}`).toHaveLength(0);

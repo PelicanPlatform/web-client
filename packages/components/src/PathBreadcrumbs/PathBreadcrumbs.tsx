@@ -37,7 +37,7 @@ function crumbsFor(rootPath: string, path: string): Crumb[] {
 }
 
 /**
- * The current path as breadcrumbs: **root** / collection / collection. Every crumb but the
+ * The current path as breadcrumbs: **root** / directory / directory. Every crumb but the
  * current one is a link when `onClick` is given.
  */
 function PathBreadcrumbs({ rootPath, path, onClick }: PathBreadcrumbsProps) {

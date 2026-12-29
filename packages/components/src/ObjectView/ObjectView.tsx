@@ -37,7 +37,7 @@ export interface ObjectViewProps {
     namespace?: string | null;
     /**
      * Selection mode. When set, clicking an object calls this instead of onDownload, and each
-     * object row shows a checkbox in place of the download button. Collections still navigate.
+     * object row shows a checkbox in place of the download button. Directories still navigate.
      */
     onSelect?: (href: string) => void;
     /** The hrefs shown as selected in selection mode. */
@@ -263,7 +263,7 @@ function ObjectView({
                         emptyMessage
                     ) : (
                         <>
-                            <Typography>You are in an empty collection.</Typography>
+                            <Typography>You are in an empty directory.</Typography>
                             <Typography>
                                 You can upload files here or navigate to your collections using the menu in the top right.
                             </Typography>

@@ -6,12 +6,12 @@ import { test, expect } from "./fixtures";
  * against the real director. Skips gracefully if nothing lists (e.g. director unreachable).
  */
 test.describe("public browse", () => {
-  test("lists the public namespace and navigates a collection", async ({ page }) => {
+  test("lists the public namespace and navigates a directory", async ({ page }) => {
     await page.goto("/public");
 
     // Either a populated listing table or an empty/auth state is acceptable.
     const table = page.getByRole("table");
-    const emptyState = page.getByText(/empty collection|Authentication is required|No public namespaces/i);
+    const emptyState = page.getByText(/empty directory|Authentication is required|No public namespaces/i);
     await expect(table.or(emptyState).first()).toBeVisible({ timeout: 30_000 });
 
     test.skip(!(await table.isVisible().catch(() => false)), "public namespace listed nothing");
@@ -20,7 +20,7 @@ test.describe("public browse", () => {
     await expect(page.getByRole("columnheader", { name: "Name" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Size" })).toBeVisible();
 
-    // Drill into the first sub-collection, if any, then confirm the ".." parent row appears.
+    // Drill into the first subdirectory, if any, then confirm the ".." parent row appears.
     const explore = page.locator('[aria-label^="Explore "]').first();
     if (await explore.count()) {
       await explore.click();

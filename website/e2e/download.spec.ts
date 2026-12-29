@@ -5,7 +5,7 @@ import { test, expect } from "./fixtures";
  *
  * Chromium downloads through the service worker; Firefox/Safari collect the bytes on the
  * page and save a blob. Either way the browser fires a download event. We drill into
- * sub-collections until we find a file, then assert the download occurs. (The SW control
+ * subdirectories until we find a file, then assert the download occurs. (The SW control
  * wait is a harmless no-op on Firefox/Safari, which have no SW.)
  */
 test.describe("download (cross-browser)", () => {
@@ -21,7 +21,7 @@ test.describe("download (cross-browser)", () => {
       await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 15_000 }).catch(() => {});
     }
 
-    // Find a file, drilling into sub-collections if a level has only folders.
+    // Find a file, drilling into subdirectories if a level has only folders.
     let downloadButton = null as import("@playwright/test").Locator | null;
     for (let depth = 0; depth <= 3; depth++) {
       await page.getByRole("table").waitFor({ state: "visible", timeout: 20_000 }).catch(() => {});

@@ -287,7 +287,7 @@ function PelicanClientProvider({
   // Signed in, but the token's scopes grant no storage access — a distinct state from "not
   // logged in": the user successfully authenticated, yet their token carries no
   // storage.read/create/modify scopes, so no collections can be derived from it. The UI
-  // should say so instead of showing the login prompt or an empty-collection screen.
+  // should say so instead of showing the login prompt or an empty-directory screen.
   const authenticatedNoAccess = enableAuth && verifyToken(namespace?.token) && collections.length === 0;
 
   // Debug: surface what the page believes about auth and where that belief comes from.
@@ -517,7 +517,7 @@ function PelicanClientProvider({
     ensureMetadataRef.current = ensureMetadata;
   }, [ensureMetadata]);
 
-  // Pull Federation and Namespace Metadata as needed for the current collection Url
+  // Pull Federation and Namespace Metadata as needed for the current directory URL
   useEffect(() => {
     (async () => {
 
@@ -632,7 +632,7 @@ function PelicanClientProvider({
         });
       }
 
-      // Drop the collection's self-entry (PROPFIND returns the directory itself alongside its
+      // Drop the directory's self-entry (PROPFIND returns the directory itself alongside its
       // children) and any blank entries. Normalize trailing slashes on BOTH sides so a self
       // href of "/test/" matches the requested path "/test".
       const objectPathWithoutSlash = objectPath.replace(/\/+$/, "");

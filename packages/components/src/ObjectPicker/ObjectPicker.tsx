@@ -10,14 +10,14 @@ import PathBreadcrumbs from "../PathBreadcrumbs";
 
 export interface ObjectPickerProps {
   /**
-   * Lists one collection. Called with an object path such as `/ospool/ap40/data/run1`; returns
-   * its entries as a WebDAV `PROPFIND` with `Depth: 1` describes them. The collection's own
-   * entry, and any entry that is not inside the collection, is ignored.
+   * Lists one directory. Called with an object path such as `/ospool/ap40/data/run1`; returns
+   * its entries as a WebDAV `PROPFIND` with `Depth: 1` describes them. The directory's own
+   * entry, and any entry that is not inside the directory, is ignored.
    */
   listObjects: (path: string) => Promise<ObjectList[]>;
-  /** The collection to open first. */
+  /** The directory to open first. */
   initialPath: string;
-  /** The highest collection the picker navigates to. Defaults to `initialPath`. */
+  /** The highest directory the picker navigates to. Defaults to `initialPath`. */
   rootPath?: string;
   /** Allow more than one object to be picked. Defaults to false. */
   multiple?: boolean;
@@ -30,8 +30,8 @@ export interface ObjectPickerProps {
 }
 
 /**
- * The rows to show for `path`: its children, plus an entry for the parent collection unless
- * `path` is the root. ObjectView draws a collection with an empty getlastmodified as "..".
+ * The rows to show for `path`: its children, plus an entry for the parent directory unless
+ * `path` is the root. ObjectView draws a directory with an empty getlastmodified as "..".
  */
 function pickerEntries(entries: ObjectList[], path: string, root: string): ObjectList[] {
   const children = entries.filter((entry) => {
@@ -55,7 +55,7 @@ function pickerEntries(entries: ObjectList[], path: string, root: string): Objec
 
 /**
  * Picks objects from a Pelican namespace. It holds no client or token: every listing comes
- * from `listObjects`, so the host decides how a collection is listed (directly from an origin,
+ * from `listObjects`, so the host decides how a directory is listed (directly from an origin,
  * or through its own server) and with what credentials.
  */
 function ObjectPicker({
@@ -140,7 +140,7 @@ function ObjectPicker({
             onExplore={navigate}
             onSelect={toggle}
             selected={selected}
-            emptyMessage="This collection is empty."
+            emptyMessage="This directory is empty."
           />
         )}
       </Paper>

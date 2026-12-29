@@ -9,7 +9,7 @@ import ObjectView from "../ObjectView";
 import CollectionView from "../CollectionView";
 import {ObjectList, parseObjectUrl} from "@pelicanplatform/web-client";
 import { UploadFile, List, CreateNewFolderOutlined, Login } from "@mui/icons-material";
-import AddCollectionButton from "../AddCollectionButton";
+import AddDirectoryButton from "../AddDirectoryButton";
 import {usePelicanClient} from "@pelicanplatform/hooks";
 import {DownloadManager} from "../DownloadManager";
 
@@ -101,7 +101,7 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
     setObjectList(await getObjectList(objectUrl, true));
   }, [handleUpload, getObjectList, objectUrl]);
 
-  const collectionPath = useMemo(() => {
+  const directoryPath = useMemo(() => {
     // If no namespace this can't be determined
     if (!namespace) return undefined;
     try {
@@ -174,13 +174,13 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
             <ClientMetadata
               federation={federation?.hostname}
               namespace={namespace?.prefix}
-              collectionPath={collectionPath}
+              collectionPath={directoryPath}
               onUpload={!authorized ? () => uploadRef.current?.triggerFileSelect() : undefined}
             />
             <Box display={'flex'} mb={-1}>
               {authorized && enableAuth && (
                 <>
-                  <AddCollectionButton
+                  <AddDirectoryButton
                     icon={<CreateNewFolderOutlined />}
                     onSubmit={(i) => {
                       // Ensure the input starts with a "/" and does not end with a "/"
@@ -229,7 +229,7 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
               <Skeleton variant={"rectangular"} height={"350px"} width={"100%"} />
             ) : authenticatedNoAccess && objectList.length === 0 ? (
               // Signed in, but the token grants no storage access: say so explicitly instead
-              // of showing the login prompt or the empty-collection screen. (If the namespace
+              // of showing the login prompt or the empty-directory screen. (If the namespace
               // is publicly readable and objects listed anyway, the listing still shows.)
               <Box
                 pt={4}
@@ -258,7 +258,7 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
             ) : (
               <ObjectView
                 objectList={objectList}
-                collectionPath={collectionPath}
+                collectionPath={directoryPath}
                 onDownload={(x) => handleDownload(`pelican://${federation?.hostname}${x}`)}
                 loginRequired={authorizationRequired && !authorized}
                 canLogin={showLogin}
