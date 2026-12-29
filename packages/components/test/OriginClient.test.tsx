@@ -164,3 +164,31 @@ test("a link below a namespace at the root signs in", async () => {
   open("/alice", { namespaces: [{ prefix: "/", issuer: `${ORIGIN}/issuer`, requireToken: true }] });
   expect(await screen.findByText("/data.csv")).toBeTruthy();
 });
+
+describe("when the token expires while the browser is open", () => {
+  const openThenExpire = async () => {
+    listings["/priv/alice"] = { status: 207, body: listingOf("/priv/alice", "data.csv") };
+    listings["/priv/alice/sub"] = { status: 207, body: listingOf("/priv/alice/sub", "deep.csv") };
+    open("/priv/alice", { goTo: "/priv/alice/sub" });
+    await screen.findByText("/data.csv");
+    const later = Date.now() + 3600 * 1000;
+    jest.spyOn(Date, "now").mockImplementation(() => later);
+  };
+
+  test("moving on renews it", async () => {
+    await openThenExpire();
+    mockExchange.mockResolvedValue(tokenWith("storage.read:/alice"));
+    act(() => { fireEvent.click(screen.getByText("go to /priv/alice/sub")); });
+    expect(screen.queryByText(/don't have permission/)).toBeNull();
+    expect(await screen.findByText("/deep.csv")).toBeTruthy();
+    expect(mockSilentLogin).toHaveBeenCalledTimes(2);
+  });
+
+  test("moving on starts a login when the session has ended too", async () => {
+    await openThenExpire();
+    mockSilentLogin.mockRejectedValue(new Error("login_required"));
+    act(() => { fireEvent.click(screen.getByText("go to /priv/alice/sub")); });
+    await waitFor(() => expect(mockRedirectLogin).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/don't have permission/)).toBeNull();
+  });
+});

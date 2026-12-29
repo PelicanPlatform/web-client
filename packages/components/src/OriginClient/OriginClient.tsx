@@ -119,7 +119,7 @@ function OriginAutoLoginGate({
   // on `authorized`, which never flips for such a token, until the safety timeout.
   const hasToken = authorized || authenticatedNoAccess;
 
-  const started = useRef<Set<string>>(new Set()); // prefixes we've kicked off a login for this load
+  const started = useRef<Set<string>>(new Set()); // prefixes with a login attempt that has not produced a token
   // Whether this load is a return from the interactive redirect. Captured during the first render,
   // before any effect runs: the provider's useAuthExchange strips ?code from the URL in its first
   // effect, which (as a parent effect) runs before this gate ever sees `authReconciled` true.
@@ -135,7 +135,11 @@ function OriginAutoLoginGate({
 
   useEffect(() => {
     // The redirect return is resolved once a token lands; later namespace switches auto-login normally.
-    if (hasToken) sawCode.current = false;
+    if (hasToken) {
+      sawCode.current = false;
+      // Allow another login if this token is later dropped, as when the session ends.
+      if (prefix) started.current.delete(prefix);
+    }
     if (!active || hasToken || !prefix) return;
     if (settled.has(prefix)) return;
     // Don't trust cached auth until the SW reconcile has run once — otherwise a stale token races

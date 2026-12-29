@@ -7,7 +7,7 @@ import ClientMetadata from "../ClientMetadata";
 import ObjectUpload, { ObjectUploadRef } from "../ObjectUpload";
 import ObjectView from "../ObjectView";
 import CollectionView from "../CollectionView";
-import {ObjectListing, ObjectListingStatus, parseObjectUrl, permissionsAt} from "@pelicanplatform/web-client";
+import {ObjectListing, ObjectListingStatus, parseObjectUrl, permissionsAt, verifyToken} from "@pelicanplatform/web-client";
 import { UploadFile, List, CreateNewFolderOutlined, Login } from "@mui/icons-material";
 import AddDirectoryButton from "../AddDirectoryButton";
 import {usePelicanClient} from "@pelicanplatform/hooks";
@@ -52,6 +52,7 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
     federation,
     namespace,
     getObjectListing,
+    refreshAuthorization,
     downloadsInProgress
   } = usePelicanClient();
 
@@ -70,26 +71,48 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
   const token = namespace?.token;
   const tokenKey = token ? `${token.iat}:${token.exp}:${token.scope}` : "";
 
+  // The objectUrl whose objects are on screen, if any.
+  const shownUrl = useRef<string | null>(null);
+
   // Single source of truth: refetch the listing whenever the active objectUrl changes — whether
   // from the namespace selector, a deep link, exploring into a folder, or any consumer calling
   // setObjectUrl — or the token does. Navigation handlers below only need to setObjectUrl; this
   // effect does the fetch and mirrors the URL to ?url for deep-linking. The cancelled guard drops
-  // a stale in-flight result if the user switches again before it resolves.
+  // a stale in-flight result if the user switches again before it resolves. A listing already on
+  // screen stays there while it is reloaded for a renewed token.
   useEffect(() => {
     if (!objectUrl) return;
     let cancelled = false;
     (async () => {
-      setListLoading(true);
+      setListLoading(shownUrl.current !== objectUrl);
       const params = new URLSearchParams(window.location.search);
       params.set("url", objectUrl);
       window.history.replaceState(null, "", `?${params.toString()}`);
       const result = await getObjectListing(objectUrl, false);
       if (cancelled) return;
+      shownUrl.current = result.status === "ok" ? objectUrl : null;
       setListing(result);
       setListLoading(false);
     })();
     return () => { cancelled = true; };
   }, [objectUrl, getObjectListing, tokenKey]);
+
+  // An expired token allows nothing, which is not the same as a token that lacks permission: get a
+  // fresh one instead of reporting what this one can't do. If that fails the token is dropped,
+  // leaving the signed-out view.
+  const signInExpired = enableAuth && !!namespace?.requireToken && !!token && !verifyToken(token);
+  const prefix = namespace?.prefix;
+  const [renewingPrefix, setRenewingPrefix] = useState<string | null>(null);
+  useEffect(() => {
+    if (!signInExpired || !prefix) return;
+    setRenewingPrefix(prefix);
+    refreshAuthorization()
+      .catch((e) => console.warn("Renewing an expired token failed:", e))
+      .finally(() => setRenewingPrefix((p) => (p === prefix ? null : p)));
+    // refreshAuthorization changes with the location; one renewal per expiry is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signInExpired, prefix]);
+  const renewing = !!prefix && renewingPrefix === prefix;
 
   // The collections list is opened over one location; moving elsewhere, from here or from the
   // host page, closes it.
@@ -225,7 +248,9 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
             </Box>
           </Box>
           <Paper elevation={1}>
-            {(showCollections || (!listable && !uploadOnly)) && authorized && enableAuth ? (
+            {renewing ? (
+              <Skeleton variant={"rectangular"} height={"350px"} width={"100%"} />
+            ) : (showCollections || (!listable && !uploadOnly)) && authorized && enableAuth && !signInExpired ? (
               <>
                 {!listable && !atNamespaceRoot && (
                   <Alert severity="warning">
@@ -285,7 +310,7 @@ function AuthenticatedClient({ showLogin = true }: AuthenticatedClientProps = {}
                 emptyMessage={canWrite ? undefined : "This directory is empty."}
                 collectionPath={directoryPath}
                 onDownload={(x) => handleDownload(`pelican://${federation?.hostname}${x}`)}
-                loginRequired={authorizationRequired && !authorized}
+                loginRequired={authorizationRequired && (!authorized || signInExpired)}
                 canLogin={showLogin}
                 onLoginRequest={handleLogin}
                 namespace={namespace?.prefix}
